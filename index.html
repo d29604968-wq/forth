@@ -1,0 +1,1498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Summit Rapids — a river run through the high country</title>
+<meta name="description" content="A browser-rendered alpine river run built on an adaptive-performance engine. Ride it, or watch the engine tune itself in real time." />
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,560;0,9..144,680;1,9..144,500&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+
+<style>
+  :root{
+    --ink:#0B1F2A;
+    --ink-2:#0F2A38;
+    --foam:#EAF6F6;
+    --river:#1C6E7A;
+    --river-bright:#39A0AD;
+    --ember:#E8703A;
+    --moss:#4C6B4F;
+    --mist:#9FB8BC;
+    --hairline: rgba(234,246,246,0.14);
+    --radius: 2px;
+  }
+
+  *{ box-sizing:border-box; }
+  html,body{
+    margin:0; padding:0; width:100%; height:100%;
+    background:var(--ink); color:var(--foam);
+    font-family:'Inter', sans-serif;
+    overflow:hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  #canvas-wrap{ position:fixed; inset:0; }
+  canvas#scene{ display:block; width:100%; height:100%; touch-action:none; }
+
+  /* subtle vignette used as a near-free "post-processing" layer, toggled by quality tier */
+  #vignette{
+    position:fixed; inset:0; pointer-events:none;
+    background: radial-gradient(ellipse at center, rgba(11,31,42,0) 45%, rgba(11,31,42,0.55) 100%);
+    mix-blend-mode: normal;
+    transition: opacity .6s ease;
+    z-index: 4;
+  }
+
+  /* ---------- top bar ---------- */
+  header{
+    position:fixed; top:0; left:0; right:0; z-index:10;
+    display:flex; align-items:center; justify-content:space-between;
+    padding: 22px clamp(20px,4vw,48px);
+    pointer-events:none;
+  }
+  .brand{
+    font-family:'Fraunces', serif;
+    font-weight:560;
+    font-size: 19px;
+    letter-spacing: 0.01em;
+    display:flex; align-items:center; gap:10px;
+  }
+  .brand .mark{
+    width:12px; height:12px;
+    background: var(--ember);
+    clip-path: path('M6 11 C-2 5, -1 -2, 6 1 C13 -2, 14 5, 6 11 Z');
+    box-shadow: 0 0 10px 2px rgba(232,112,58,.55);
+  }
+  nav.status{
+    font-family:'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--mist);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  /* ---------- hero copy ---------- */
+  #hero{
+    position:fixed; left:0; right:0; bottom:0; z-index:8;
+    padding: 0 clamp(20px,4vw,48px) clamp(28px,5vh,56px);
+    display:flex; flex-direction:column; gap:22px;
+    transition: opacity .7s ease, transform .7s ease;
+  }
+  #hero.hidden{ opacity:0; transform: translateY(14px); pointer-events:none; }
+
+  #hero .eyebrow{
+    font-family:'JetBrains Mono', monospace;
+    font-size:11px; letter-spacing:.12em; text-transform:uppercase;
+    color: var(--river-bright);
+  }
+  #hero h1{
+    font-family:'Fraunces', serif;
+    font-weight:560;
+    font-style:normal;
+    font-size: clamp(38px, 7vw, 84px);
+    line-height: 0.98;
+    margin:0;
+    max-width: 16ch;
+    color: var(--foam);
+  }
+  #hero h1 em{
+    font-style: italic;
+    font-weight:500;
+    color: var(--ember);
+  }
+  #hero p.lede{
+    font-size: 15px;
+    line-height:1.6;
+    color: var(--mist);
+    max-width: 46ch;
+    margin: 0;
+  }
+
+  .row{ display:flex; align-items:center; gap:18px; flex-wrap:wrap; }
+
+  button.cta{
+    font-family:'Inter', sans-serif;
+    font-weight:600;
+    font-size: 14px;
+    letter-spacing:.01em;
+    color: var(--ink);
+    background: var(--foam);
+    border:none;
+    padding: 15px 26px;
+    border-radius: var(--radius);
+    cursor:pointer;
+    display:flex; align-items:center; gap:10px;
+    transition: transform .15s ease, background .2s ease;
+  }
+  button.cta:hover{ background:#fff; transform: translateY(-1px); }
+  button.cta:active{ transform: translateY(0); }
+  button.cta .arrow{ transition: transform .15s ease; }
+  button.cta:hover .arrow{ transform: translateX(3px); }
+
+  button.ghost{
+    font-family:'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--foam);
+    background: transparent;
+    border: 1px solid var(--hairline);
+    padding: 14px 18px;
+    border-radius: var(--radius);
+    cursor:pointer;
+    letter-spacing:.03em;
+    transition: border-color .2s ease, background .2s ease;
+  }
+  button.ghost:hover{ border-color: rgba(234,246,246,0.4); background: rgba(234,246,246,0.04); }
+
+  .hint{
+    font-size:11px; color: var(--mist); font-family:'JetBrains Mono', monospace;
+  }
+
+  .speed-wrap{
+    display:flex; align-items:center; gap:10px;
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius);
+    padding: 6px 8px 6px 14px;
+    background: rgba(234,246,246,0.03);
+  }
+  .speed-label{
+    font-family:'JetBrains Mono', monospace; font-size:11px; color:var(--mist);
+    letter-spacing:.05em; text-transform:uppercase;
+  }
+  button.speed-btn{
+    padding: 8px 14px;
+    font-size: 15px;
+    line-height:1;
+  }
+  .speed-value{
+    font-family:'JetBrains Mono', monospace; font-size:12px; color:var(--foam);
+    min-width: 40px; text-align:center;
+  }
+
+  /* ---------- in-ride control bar ---------- */
+  #ride-controls{
+    position:fixed; left:0; right:0; bottom:0; z-index:8;
+    padding: 0 clamp(20px,4vw,48px) clamp(24px,4vh,40px);
+    display:flex; align-items:flex-end; justify-content:space-between;
+    opacity:0; pointer-events:none; transform: translateY(10px);
+    transition: opacity .6s ease, transform .6s ease;
+  }
+  #ride-controls.visible{ opacity:1; pointer-events:auto; transform:none; }
+
+  .progress-wrap{
+    flex:1; max-width: 420px;
+    display:flex; flex-direction:column; gap:10px;
+  }
+  .progress-label{
+    font-family:'JetBrains Mono', monospace; font-size:11px; color:var(--mist);
+    letter-spacing:.06em; text-transform:uppercase;
+    display:flex; justify-content:space-between;
+  }
+  .progress-track{
+    height:2px; background: var(--hairline); position:relative; border-radius:2px; overflow:hidden;
+  }
+  .progress-fill{
+    position:absolute; left:0; top:0; bottom:0; width:0%;
+    background: linear-gradient(90deg, var(--river-bright), var(--ember));
+  }
+
+  /* ---------- telemetry HUD — the signature element ---------- */
+  #hud{
+    font-family:'JetBrains Mono', monospace;
+    font-size: 11px;
+    color: var(--mist);
+    background: rgba(11,31,42,0.55);
+    border: 1px solid var(--hairline);
+    backdrop-filter: blur(6px);
+    padding: 12px 14px;
+    border-radius: var(--radius);
+    min-width: 208px;
+    line-height: 1.8;
+    z-index: 9;
+  }
+  #hud .hud-row{ display:flex; justify-content:space-between; gap:16px; }
+  #hud .hud-row span:first-child{ color: rgba(159,184,188,0.75); }
+  #hud .tier-ULTRA{ color:#8fd6c9; }
+  #hud .tier-HIGH{ color:#9fd68f; }
+  #hud .tier-MEDIUM{ color:#e0c96b; }
+  #hud .tier-LOW{ color:#e08f6b; }
+  #hud-anchor{
+    position:fixed; top:70px; right: clamp(20px,4vw,48px); z-index:9;
+  }
+
+  /* ---------- loading screen ---------- */
+  #loader{
+    position:fixed; inset:0; z-index: 50;
+    background: var(--ink);
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:18px;
+    transition: opacity .6s ease;
+  }
+  #loader.done{ opacity:0; pointer-events:none; }
+  #loader .word{
+    font-family:'Fraunces', serif; font-style:italic; font-weight:500;
+    font-size: 20px; color: var(--mist);
+  }
+  #loader .bar{
+    width: 220px; height:1px; background: var(--hairline); position:relative;
+  }
+  #loader .bar-fill{
+    position:absolute; left:0; top:-1px; height:3px; width:0%;
+    background: var(--ember);
+    transition: width .25s ease;
+  }
+  #loader .pct{
+    font-family:'JetBrains Mono', monospace; font-size:11px; color:var(--mist);
+  }
+
+  /* ---------- head-look hint on mobile ---------- */
+  #touch-hint{
+    position:fixed; left:50%; top:50%; transform: translate(-50%,-50%);
+    z-index:7; font-family:'JetBrains Mono', monospace; font-size:11px;
+    color: var(--mist); text-align:center; letter-spacing:.04em;
+    opacity:0; transition: opacity .4s ease; pointer-events:none;
+  }
+  #touch-hint.show{ opacity:1; }
+
+  /* ---------- front-facing romantic banner reader ---------- */
+  #banner-reader{
+    position:fixed; inset:0; z-index:12;
+    display:flex; align-items:center; justify-content:center;
+    padding:24px;
+    opacity:0; pointer-events:none;
+    background:rgba(7,18,24,.18);
+    backdrop-filter:blur(1.5px);
+    transition:opacity .45s ease;
+  }
+  #banner-reader.show{ opacity:1; pointer-events:auto; }
+  .banner-reader-inner{
+    width:min(760px,92vw);
+    padding:34px 38px 30px;
+    text-align:center;
+    background:linear-gradient(145deg,rgba(255,248,244,.97),rgba(255,226,238,.96));
+    border:2px solid rgba(255,176,203,.9);
+    box-shadow:0 22px 70px rgba(0,0,0,.34),0 0 35px rgba(255,95,150,.18);
+    border-radius:14px;
+    transform:translateY(12px) scale(.98);
+    transition:transform .45s ease;
+  }
+  #banner-reader.show .banner-reader-inner{ transform:none; }
+  .banner-reader-kicker{
+    font-family:'JetBrains Mono',monospace;
+    font-size:11px; letter-spacing:.12em; text-transform:uppercase;
+    color:#b23a63; margin-bottom:18px;
+  }
+  .banner-reader-text{
+    font-family:'Fraunces',serif;
+    font-weight:680;
+    font-size:clamp(27px,5vw,58px);
+    line-height:1.08;
+    color:#0B1F2A;
+    text-wrap:balance;
+    margin-bottom:26px;
+  }
+  #banner-back{
+    margin:0 auto;
+    color:#fff;
+    background:#d94d83;
+    box-shadow:0 8px 24px rgba(217,77,131,.25);
+  }
+  #banner-back:hover{ background:#c83d73; }
+  @media (max-width:640px){
+    .banner-reader-inner{ padding:28px 20px 24px; }
+    .banner-reader-text{ font-size:clamp(25px,8vw,42px); }
+  }
+
+  #final-card{
+    position:fixed; left:50%; top:50%; transform: translate(-50%,-46%);
+    text-align:center; z-index:11; opacity:0; pointer-events:none;
+    transition: opacity .8s ease, transform .8s ease;
+    padding: clamp(24px,4vw,42px) clamp(26px,5vw,58px);
+    border:1px solid rgba(255,255,255,.22);
+    border-radius:24px;
+    background:rgba(8,15,25,.72);
+    box-shadow:0 24px 70px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.08);
+    backdrop-filter:blur(14px);
+    -webkit-backdrop-filter:blur(14px);
+    max-width:min(92vw,760px);
+  }
+  #final-card.show{ opacity:1; transform: translate(-50%,-50%); pointer-events:auto; }
+  #final-card .eyebrow{
+    font-family:'JetBrains Mono', monospace; font-size:11px; letter-spacing:.12em;
+    text-transform:uppercase; color: var(--river-bright); margin-bottom:14px;
+  }
+  #final-card h2{
+    font-family:'Fraunces', serif; font-weight:560; font-size: clamp(30px,5vw,52px);
+    margin: 0 0 18px; color:#ffffff;
+    text-shadow:0 3px 18px rgba(0,0,0,.72);
+  }
+  #final-card .poem{
+    font-family:'Fraunces', serif; font-style:italic; font-weight:500;
+    font-size: 15px; line-height:1.75; color:#f4f7fb;
+    max-width: 34ch; margin: 0 auto 26px;
+    text-shadow:0 2px 12px rgba(0,0,0,.72);
+  }
+  #final-card .signoff{
+    font-family:'Fraunces', serif; font-style:italic; font-weight:600;
+    font-size: clamp(21px,3vw,30px); color:#ff9fc5; margin: 0 0 26px;
+    text-shadow:0 2px 4px rgba(0,0,0,.85), 0 0 24px rgba(255,95,150,.75);
+  }
+
+  @media (max-width: 640px){
+    #final-card{ width:calc(100vw - 28px); padding:24px 18px 22px; }
+    #hud-anchor{ display:none; }
+    #hero p.lede{ display:none; }
+    .progress-wrap{ max-width: none; }
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    *{ transition-duration: 0.01ms !important; }
+  }
+</style>
+</head>
+<body>
+
+  <div id="loader">
+    <div class="word">gathering hearts &amp; high country light ♡</div>
+    <div class="bar"><div class="bar-fill" id="loader-fill"></div></div>
+    <div class="pct" id="loader-pct">0%</div>
+  </div>
+
+  <div id="canvas-wrap">
+    <canvas id="scene"></canvas>
+  </div>
+  <div id="vignette"></div>
+
+  <header>
+    <div class="brand"><span class="mark"></span>Summit&nbsp;Rapids</div>
+    <nav class="status" id="device-status">desktop · auto quality</nav>
+  </header>
+
+  <div id="hud-anchor">
+    <div id="hud">
+      <div class="hud-row"><span>fps</span><span id="hud-fps">—</span></div>
+      <div class="hud-row"><span>quality</span><span id="hud-tier">AUTO</span></div>
+      <div class="hud-row"><span>resolution</span><span id="hud-res">100%</span></div>
+      <div class="hud-row"><span>trees drawn</span><span id="hud-trees">—</span></div>
+      <div class="hud-row"><span>triangles</span><span id="hud-tris">—</span></div>
+    </div>
+  </div>
+
+  <div id="touch-hint">drag to look around</div>
+
+  <section id="hero">
+    <div class="eyebrow">A river run through the high country</div>
+    <h1>Ride the mountain.<br><em>Watch it stay smooth.</em></h1>
+    <p class="lede">Summit Rapids is a small tech demo: a procedurally-tracked river coaster whose engine watches its own frame rate and quietly re-tunes itself, run by run, so the ride never stutters — on a laptop or a phone.</p>
+    <div class="row">
+      <button class="cta" id="start-btn">Start the ride ♡ <span class="arrow">→</span></button>
+      <button class="ghost" id="quality-btn">Quality: Auto</button>
+      <span class="hint" id="hero-hint">mouse to look around while riding</span>
+    </div>
+  </section>
+
+  <div id="ride-controls">
+    <div class="progress-wrap">
+      <div class="progress-label"><span id="section-label">Trailhead</span><span id="progress-pct">0%</span></div>
+      <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+    </div>
+    <div class="row">
+      <div class="speed-wrap">
+        <span class="speed-label">Speed</span>
+        <button class="ghost speed-btn" id="speed-down" aria-label="Slower">–</button>
+        <span class="speed-value" id="speed-value">1.0×</span>
+        <button class="ghost speed-btn" id="speed-up" aria-label="Faster">+</button>
+      </div>
+      <button class="ghost" id="pause-btn">Pause</button>
+      <button class="ghost" id="restart-btn">Restart</button>
+    </div>
+  </div>
+
+  <div id="banner-reader" aria-live="polite" aria-hidden="true">
+    <div class="banner-reader-inner">
+      <div class="banner-reader-kicker">♡ A little message for you</div>
+      <div class="banner-reader-text" id="banner-reader-text"></div>
+      <button class="cta" id="banner-back">← BACK</button>
+    </div>
+  </div>
+
+  <div id="final-card">
+    <div class="eyebrow">Run complete</div>
+    <h2>Nice line down the mountain. 💕</h2>
+    <p class="poem">Every rail we've ridden led me here —<br>
+    past the pines, past the fear,<br>
+    down the rush, up the climb,<br>
+    still choosing you, every time.</p>
+    <p class="signoff">♡ I love you, bachaa. ♡</p>
+    <button class="cta" id="again-btn">Ride again <span class="arrow">→</span></button>
+  </div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+  "use strict";
+
+  /* ============================================================
+     0. DEVICE DETECTION  (spec: detect device type / GPU / screen)
+     ============================================================ */
+  const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+  const isMobile = isTouch && Math.min(window.innerWidth, window.innerHeight) < 820;
+  const dpiCap = isMobile ? 2 : 2.5; // hard device pixel ratio ceiling, independent of dynamic scaling
+  document.getElementById('device-status').textContent =
+    (isMobile ? 'mobile' : 'desktop') + ' · auto quality';
+  if (isMobile) document.getElementById('hero-hint').textContent = 'drag to look around while riding';
+
+  /* ============================================================
+     1. QUALITY TIERS  (spec: AUTO / ULTRA / HIGH / MEDIUM / LOW)
+     Each tier is just a bundle of cheap knobs — no asset swaps,
+     no re-creation of geometry. Only counts, distances and toggles.
+     ============================================================ */
+  const TIERS = {
+    ULTRA:  { treeCount: 900, shadow: true,  shadowSize: 2048, fogFar: 620, splashMax: 90, vignette: 0.55, exposure: 1.05 },
+    HIGH:   { treeCount: 550, shadow: true,  shadowSize: 1024, fogFar: 480, splashMax: 60, vignette: 0.5,  exposure: 1.0  },
+    MEDIUM: { treeCount: 280, shadow: false, shadowSize: 512,  fogFar: 360, splashMax: 34, vignette: 0.4,  exposure: 0.95 },
+    LOW:    { treeCount: 110, shadow: false, shadowSize: 0,    fogFar: 260, splashMax: 16, vignette: 0.25, exposure: 0.9  }
+  };
+  const TIER_ORDER = ['LOW','MEDIUM','HIGH','ULTRA'];
+
+  /* ============================================================
+     2. RENDERER / SCENE / CAMERA
+     ============================================================ */
+  const canvas = document.getElementById('scene');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dpiCap));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
+
+  const scene = new THREE.Scene();
+  const skyTop = new THREE.Color('#a992d9');
+  const skyHorizon = new THREE.Color('#ffc9a8');
+  scene.background = skyTop;
+  scene.fog = new THREE.Fog(new THREE.Color('#f2b6c2').getHex(), 60, 480);
+
+  // ---- sky dome: cheap gradient, one draw call, replaces flat background ----
+  const skyDome = new THREE.Mesh(
+    new THREE.SphereGeometry(700, 20, 14),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        uTop: { value: skyTop },
+        uHorizon: { value: skyHorizon },
+        uSunDir: { value: new THREE.Vector3(-60, 90, 40).normalize() }
+      },
+      vertexShader: `
+        varying vec3 vDir;
+        void main(){
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: `
+        uniform vec3 uTop; uniform vec3 uHorizon; uniform vec3 uSunDir;
+        varying vec3 vDir;
+        void main(){
+          float h = clamp(vDir.y * 0.5 + 0.35, 0.0, 1.0);
+          vec3 col = mix(uHorizon, uTop, pow(h, 0.7));
+          float sun = pow(max(dot(normalize(vDir), normalize(uSunDir)), 0.0), 80.0);
+          col += vec3(1.0, 0.85, 0.6) * sun * 0.6;
+          gl_FragColor = vec4(col, 1.0);
+        }`
+    })
+  );
+  scene.add(skyDome);
+
+  const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 900);
+  camera.position.set(0, 14, 40);
+
+  /* ---- lighting: one sun, one soft fill, no per-frame cost ---- */
+  const sun = new THREE.DirectionalLight(0xfff2e0, 1.15);
+  sun.position.set(-60, 90, 40);
+  sun.castShadow = true;
+  sun.shadow.camera.left = -80; sun.shadow.camera.right = 80;
+  sun.shadow.camera.top = 80;   sun.shadow.camera.bottom = -80;
+  sun.shadow.camera.far = 260;
+  sun.shadow.bias = -0.0015;
+  scene.add(sun);
+  scene.add(new THREE.AmbientLight(0xe6b8d8, 0.55));
+  const fill = new THREE.HemisphereLight(0xd9c2ec, 0x3a2f4a, 0.55);
+  scene.add(fill);
+
+  /* ============================================================
+     3. PRECOMPUTED TRACK  (spec: precomputed spline, no physics engine)
+     A single CatmullRom curve carries the whole ride: trailhead,
+     descent, river turns, splash zone, final overlook.
+     ============================================================ */
+  const routePoints = [
+    new THREE.Vector3(  0,  26,   60), // trailhead overlook
+    new THREE.Vector3( 10,  22,   20),
+    new THREE.Vector3( 22,  16,  -20),
+    new THREE.Vector3( 30,   9,  -70), // start of descent
+    new THREE.Vector3( 14,   4, -120),
+    new THREE.Vector3(-14,   2, -160), // river turn 1
+    new THREE.Vector3(-40,   1, -190),
+    new THREE.Vector3(-58,   1, -230), // splash zone
+    new THREE.Vector3(-40,   2, -270),
+    new THREE.Vector3( -6,   4, -300), // river turn 2
+    new THREE.Vector3( 28,   8, -320),
+    new THREE.Vector3( 54,  14, -340),
+    new THREE.Vector3( 60,  22, -380), // final climb
+    new THREE.Vector3( 30,  30, -410)  // final overlook
+  ];
+  const track = new THREE.CatmullRomCurve3(routePoints, false, 'catmullrom', 0.35);
+
+  // Precompute samples once — never resample the curve inside the render loop.
+  const SAMPLES = 800;
+  const trackPositions = new Array(SAMPLES);
+  const trackTangents = new Array(SAMPLES);
+  for (let i = 0; i < SAMPLES; i++){
+    const t = i / (SAMPLES - 1);
+    trackPositions[i] = track.getPointAt(t);
+    trackTangents[i]  = track.getTangentAt(t);
+  }
+  const SPLASH_ZONES = [
+    { start: 0.47, end: 0.56 }, // main whitewater stretch
+    { start: 0.685, end: 0.72 } // second splash — track skims the pond's edge
+  ];
+
+  // section labels shown on the progress bar, driven purely by t
+  const SECTIONS = [
+    { at: 0.00, label: 'Trailhead' },
+    { at: 0.20, label: 'The descent' },
+    { at: 0.40, label: 'River turn' },
+    { at: 0.50, label: 'Whitewater' },
+    { at: 0.66, label: 'Lower valley' },
+    { at: 0.86, label: 'Final climb' },
+    { at: 0.97, label: 'Overlook' }
+  ];
+
+  /* ============================================================
+     4. ENVIRONMENT — mountains, trees, river, banners
+     All static geometry is built once. Repeated objects use
+     InstancedMesh. Nothing is created or destroyed per frame.
+     ============================================================ */
+  const envGroup = new THREE.Group();
+  scene.add(envGroup);
+
+  // ---- ground / valley floor — procedural tiled texture, generated once ----
+  function makeGrassTexture(){
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#33512f';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 4200; i++){
+      const x = Math.random() * 256, y = Math.random() * 256;
+      const shade = 0.75 + Math.random() * 0.5;
+      const g = Math.floor(60 * shade), r = Math.floor(38 * shade), b = Math.floor(34 * shade);
+      ctx.fillStyle = `rgba(${r + 20},${g + 45},${b + 20},0.55)`;
+      ctx.fillRect(x, y, 1.6, 1.6);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(90, 60);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+  const groundGeo = new THREE.PlaneGeometry(1400, 900, 1, 1);
+  const groundMat = new THREE.MeshStandardMaterial({ map: makeGrassTexture(), roughness: 1 });
+  const ground = new THREE.Mesh(groundGeo, groundMat);
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.set(0, -6, -180);
+  ground.receiveShadow = true;
+  envGroup.add(ground);
+
+  // ---- low-poly mountains (always far, so always low-poly — cheap silhouette) ----
+  // still just a cone each, but 8 radial segments + a snow-cap instance reads
+  // as far more detailed than the flat single-tone version.
+  const mountainMat = new THREE.MeshStandardMaterial({ color: 0x9b83c9, roughness: 0.95, flatShading: true });
+  const mountainMat2 = new THREE.MeshStandardMaterial({ color: 0xe08fa0, roughness: 0.95, flatShading: true });
+  const snowMat = new THREE.MeshStandardMaterial({ color: 0xfff0f5, roughness: 0.8, flatShading: true });
+  function scatterMountains(count, radius, mat){
+    const geo = new THREE.ConeGeometry(1, 1, 8);
+    const snowGeo = new THREE.ConeGeometry(0.62, 0.4, 8);
+    const mesh = new THREE.InstancedMesh(geo, mat, count);
+    const snowMesh = new THREE.InstancedMesh(snowGeo, snowMat, count);
+    mesh.castShadow = false; mesh.receiveShadow = false;
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < count; i++){
+      const ang = (i / count) * Math.PI * 2 + Math.random() * 0.3;
+      const r = radius + Math.random() * 140;
+      const h = 90 + Math.random() * 160;
+      const baseX = Math.cos(ang) * r, baseZ = -180 + Math.sin(ang) * r * 0.6;
+      const w = 30 + Math.random() * 40;
+      dummy.position.set(baseX, h * 0.5 - 8, baseZ);
+      dummy.scale.set(w, h, w);
+      dummy.rotation.y = Math.random() * Math.PI;
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(baseX, h - 8 - 6, baseZ);
+      dummy.scale.set(w, h * 0.22, w);
+      dummy.updateMatrix();
+      snowMesh.setMatrixAt(i, dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    snowMesh.instanceMatrix.needsUpdate = true;
+    envGroup.add(mesh, snowMesh);
+  }
+  scatterMountains(22, 420, mountainMat);
+  scatterMountains(16, 620, mountainMat2);
+
+  // ---- clouds: puffy instanced blobs, drifted as one group (single transform/frame) ----
+  const cloudGroup = new THREE.Group();
+  const cloudMat = new THREE.MeshStandardMaterial({ color: 0xfff2f6, roughness: 1, transparent: true, opacity: 0.92 });
+  const cloudPuffGeo = new THREE.SphereGeometry(1, 7, 6);
+  const CLOUD_COUNT = 26;
+  const cloudMesh = new THREE.InstancedMesh(cloudPuffGeo, cloudMat, CLOUD_COUNT * 3);
+  (function seedClouds(){
+    const dummy = new THREE.Object3D();
+    let idx = 0;
+    for (let c = 0; c < CLOUD_COUNT; c++){
+      const cx = (Math.random() - 0.5) * 700;
+      const cy = 120 + Math.random() * 140;
+      const cz = -180 + (Math.random() - 0.5) * 700;
+      const puffs = 2 + Math.floor(Math.random() * 2);
+      for (let p = 0; p < puffs; p++){
+        dummy.position.set(cx + (Math.random() - 0.5) * 26, cy + (Math.random() - 0.5) * 6, cz + (Math.random() - 0.5) * 26);
+        const s = 10 + Math.random() * 10;
+        dummy.scale.set(s * 1.4, s * 0.8, s);
+        dummy.updateMatrix();
+        cloudMesh.setMatrixAt(idx++, dummy.matrix);
+      }
+    }
+    // tuck any unused instance slots away
+    for (; idx < CLOUD_COUNT * 3; idx++){ cloudMesh.setMatrixAt(idx, HIDDEN_CLOUD_MATRIX()); }
+    function HIDDEN_CLOUD_MATRIX(){
+      const o = new THREE.Object3D();
+      o.position.set(0, -900, 0); o.scale.setScalar(0.001); o.updateMatrix();
+      return o.matrix;
+    }
+    cloudMesh.instanceMatrix.needsUpdate = true;
+  })();
+  cloudGroup.add(cloudMesh);
+  scene.add(cloudGroup);
+
+  // ---- trees: two InstancedMesh canopy types (pine + blossom) over one trunk mesh ----
+  const TREE_MAX = TIERS.ULTRA.treeCount;
+  const trunkGeo = new THREE.CylinderGeometry(0.32, 0.48, 3, 7);
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 1 });
+  const pineGeo = new THREE.ConeGeometry(2.1, 5.2, 8);
+  const pineColors = [0x2f5c3e, 0x3d7a4d, 0x4f9060];
+  const blossomGeo = new THREE.SphereGeometry(2.3, 8, 6);
+  const blossomColors = [0xffc2dd, 0xff9ec9, 0xffd9ec];
+
+  // three pine shades + one soft blossom pink give the treeline real color variety
+  // without any per-instance material cost — each is its own InstancedMesh.
+  const pineMats = pineColors.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, flatShading: true }));
+  const blossomMat = new THREE.MeshStandardMaterial({ color: blossomColors[1], roughness: 0.85, flatShading: true });
+
+  const trunkMesh = new THREE.InstancedMesh(trunkGeo, trunkMat, TREE_MAX);
+  const pineMeshes = pineMats.map(m => new THREE.InstancedMesh(pineGeo, m, TREE_MAX));
+  const blossomMesh = new THREE.InstancedMesh(blossomGeo, blossomMat, TREE_MAX);
+  trunkMesh.castShadow = true;
+  pineMeshes.forEach(m => { m.castShadow = true; m.receiveShadow = true; });
+  blossomMesh.castShadow = true; blossomMesh.receiveShadow = true;
+
+  const HIDDEN = new THREE.Object3D();
+  HIDDEN.scale.setScalar(0.0001);
+  HIDDEN.position.set(0, -400, 0);
+  HIDDEN.updateMatrix();
+
+  (function seedTrees(){
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < TREE_MAX; i++){
+      // scatter along the whole route, offset from the track on both sides
+      const t = Math.random();
+      const p = track.getPointAt(t);
+      const tangent = track.getTangentAt(t);
+      const side = (Math.random() < 0.5 ? -1 : 1) * (10 + Math.random() * 55);
+      const normal = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+      const x = p.x + normal.x * side + (Math.random() - 0.5) * 12;
+      const z = p.z + normal.z * side + (Math.random() - 0.5) * 12;
+      const y = -6;
+      const s = 0.7 + Math.random() * 0.9;
+
+      dummy.position.set(x, y + 1.5 * s, z);
+      dummy.scale.setScalar(s);
+      dummy.rotation.y = Math.random() * Math.PI * 2;
+      dummy.updateMatrix();
+      trunkMesh.setMatrixAt(i, dummy.matrix);
+
+      // roughly 1 in 6 trees is a blossom tree; the rest split across pine shades
+      const roll = Math.random();
+      const isBlossom = roll < 0.16;
+      dummy.position.set(x, y + 4.4 * s, z);
+      dummy.updateMatrix();
+
+      if (isBlossom){
+        blossomMesh.setMatrixAt(i, dummy.matrix);
+        pineMeshes.forEach(m => m.setMatrixAt(i, HIDDEN.matrix));
+      } else {
+        const pick = Math.floor(((roll - 0.16) / 0.84) * pineMeshes.length) % pineMeshes.length;
+        pineMeshes.forEach((m, idx) => m.setMatrixAt(i, idx === pick ? dummy.matrix : HIDDEN.matrix));
+        blossomMesh.setMatrixAt(i, HIDDEN.matrix);
+      }
+    }
+    trunkMesh.instanceMatrix.needsUpdate = true;
+    pineMeshes.forEach(m => { m.instanceMatrix.needsUpdate = true; });
+    blossomMesh.instanceMatrix.needsUpdate = true;
+  })();
+  trunkMesh.count = TIERS.HIGH.treeCount;
+  pineMeshes.forEach(m => { m.count = TIERS.HIGH.treeCount; });
+  blossomMesh.count = TIERS.HIGH.treeCount;
+  envGroup.add(trunkMesh, blossomMesh, ...pineMeshes);
+
+  // ---- river: a ribbon following the track, cheap GPU-only ripple ----
+  const riverShape = [];
+  for (let i = 0; i < SAMPLES; i += 4){
+    riverShape.push(trackPositions[i]);
+  }
+  const riverGeo = new THREE.PlaneGeometry(1, 1, 1, 1); // placeholder, replaced below
+  function buildRiverMesh(points){
+    const width = 16;
+    const verts = [], uvs = [], indices = [];
+    for (let i = 0; i < points.length; i++){
+      const p = points[i];
+      const next = points[Math.min(i + 1, points.length - 1)];
+      const dir = new THREE.Vector3().subVectors(next, p).normalize();
+      const normal = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+      const yBase = -6.4;
+      verts.push(p.x - normal.x * width / 2, yBase, p.z - normal.z * width / 2);
+      verts.push(p.x + normal.x * width / 2, yBase, p.z + normal.z * width / 2);
+      uvs.push(0, i / points.length, 1, i / points.length);
+      if (i > 0){
+        const a = (i - 1) * 2, b = a + 1, c = i * 2, d = c + 1;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }
+  const riverMesh = new THREE.Mesh(
+    buildRiverMesh(riverShape),
+    new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color(0x1c6e7a) } },
+      vertexShader: `
+        varying vec2 vUv;
+        void main(){
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0);
+        }`,
+      fragmentShader: `
+        uniform float uTime;
+        uniform vec3 uColor;
+        varying vec2 vUv;
+        void main(){
+          float ripple = sin(vUv.y * 40.0 - uTime * 1.6) * 0.5 + 0.5;
+          float bank = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
+          vec3 c = mix(uColor * 0.7, uColor * 1.25, ripple * 0.4 + 0.2);
+          gl_FragColor = vec4(c, 0.86 * bank + 0.14);
+        }`,
+      transparent: true
+    })
+  );
+  envGroup.add(riverMesh);
+
+  // ---- banners: canvas-texture signage, static, cheap ----
+  function makeBannerTexture(text, opts){
+    opts = opts || {};
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 128;
+    const ctx = c.getContext('2d');
+    // soft cream-to-pink card instead of a flat plate
+    const bg = ctx.createLinearGradient(0, 0, c.width, c.height);
+    bg.addColorStop(0, '#FFF6F2');
+    bg.addColorStop(1, '#FFE3EE');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.strokeStyle = '#FFB6CE'; ctx.lineWidth = 6;
+    ctx.strokeRect(6, 6, c.width - 12, c.height - 12);
+
+    ctx.fillStyle = opts.brand ? '#0B1F2A' : '#B23A63';
+    let size = 50;
+    ctx.font = `700 ${size}px Inter, sans-serif`;
+    while (ctx.measureText(text).width > c.width - 80 && size > 26){
+      size -= 2;
+      ctx.font = `700 ${size}px Inter, sans-serif`;
+    }
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, c.width / 2, c.height / 2 + 4);
+
+    if (!opts.brand){
+      // a small painted heart in each corner
+      drawMiniHeart(ctx, 40, 30, '#FF6FA3');
+      drawMiniHeart(ctx, c.width - 40, c.height - 30, '#FF6FA3');
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+  function drawMiniHeart(ctx, x, y, color){
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(0.9, 0.9);
+    ctx.beginPath();
+    ctx.moveTo(0, 8);
+    ctx.bezierCurveTo(-16, -6, -9, -20, 0, -9);
+    ctx.bezierCurveTo(9, -20, 16, -6, 0, 8);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.restore();
+  }
+  [
+    [0.02, 'SUMMIT RAPIDS', true],
+    [0.24, 'YOU ARE MY FAVORITE VIEW'],
+    [0.36, 'MY HEART TURNS WITH YOU'],
+    [0.49, 'HOLD ON... TO ME'],
+    [0.72, 'EVERY MILE, STILL YOU'],
+    [0.95, 'I LOVE YOU, BACHAA']
+  ].forEach(([t, label, brand]) => {
+    const p = track.getPointAt(t);
+    const tangent = track.getTangentAt(t);
+    const normal = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+    const geo = new THREE.PlaneGeometry(10, 2.5);
+    const mat = new THREE.MeshBasicMaterial({ map: makeBannerTexture(label, { brand }), transparent: true });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(p.x + normal.x * 14, p.y + 8, p.z + normal.z * 14);
+    mesh.lookAt(p.x, p.y + 8, p.z);
+    envGroup.add(mesh);
+
+    // a matching post so the banner reads as a mounted sign, not a floating card
+    const postGeo = new THREE.CylinderGeometry(0.14, 0.14, 8, 6);
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x4a3a2a, roughness: 0.9 });
+    const postL = new THREE.Mesh(postGeo, postMat);
+    const postR = new THREE.Mesh(postGeo, postMat);
+    postL.position.set(mesh.position.x - normal.z * 4.4, mesh.position.y - 5.2, mesh.position.z + normal.x * 4.4);
+    postR.position.set(mesh.position.x + normal.z * 4.4, mesh.position.y - 5.2, mesh.position.z - normal.x * 4.4);
+    postL.castShadow = postR.castShadow = true;
+    envGroup.add(postL, postR);
+  });
+
+  // ---- a second still-water pond, roughly at the midpoint of the lower valley ----
+  const pondCenterT = 0.70;
+  const pondCenter = track.getPointAt(pondCenterT);
+  const pondGeo = new THREE.CircleGeometry(26, 24);
+  const pondMesh = new THREE.Mesh(pondGeo, riverMat_shared());
+  function riverMat_shared(){
+    return new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color(0x1f7c86) } },
+      vertexShader: `
+        varying vec2 vUv;
+        void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+      fragmentShader: `
+        uniform float uTime; uniform vec3 uColor; varying vec2 vUv;
+        void main(){
+          vec2 c = vUv - 0.5;
+          float d = length(c);
+          float ripple = sin(d * 50.0 - uTime * 1.2) * 0.5 + 0.5;
+          float edge = smoothstep(0.5, 0.42, d);
+          vec3 col = mix(uColor * 0.75, uColor * 1.3, ripple * 0.35 + 0.15);
+          gl_FragColor = vec4(col, 0.88 * edge);
+        }`,
+      transparent: true
+    });
+  }
+  pondMesh.rotation.x = -Math.PI / 2;
+  pondMesh.position.set(pondCenter.x + 34, -6.35, pondCenter.z);
+  envGroup.add(pondMesh);
+  const pondRipples = [pondMesh];
+
+  /* ============================================================
+     4b. RAIL — the physical track the camera rides on. Two tube
+     rails + sleepers (instanced) + support pylons (instanced)
+     where the track runs above the valley floor.
+     ============================================================ */
+  const RAIL_GAUGE = 1.35;   // half-distance between the two rails
+  const RAIL_DROP  = 0.55;   // how far below the track centerline (the cart) the rails sit
+
+  function buildOffsetCurve(sideOffset, dropOffset){
+    const pts = [];
+    for (let i = 0; i < SAMPLES; i += 6){
+      const p = trackPositions[i];
+      const tan = trackTangents[i];
+      const normal = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+      pts.push(new THREE.Vector3(p.x + normal.x * sideOffset, p.y - dropOffset, p.z + normal.z * sideOffset));
+    }
+    return new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.3);
+  }
+  const leftRailCurve  = buildOffsetCurve(-RAIL_GAUGE, RAIL_DROP);
+  const rightRailCurve = buildOffsetCurve( RAIL_GAUGE, RAIL_DROP);
+
+  const railMat = new THREE.MeshStandardMaterial({
+    color: 0xb9bec2, metalness: 0.85, roughness: 0.3, envMapIntensity: 1.2
+  });
+  const leftRail  = new THREE.Mesh(new THREE.TubeGeometry(leftRailCurve, 500, 0.11, 10, false), railMat);
+  const rightRail = new THREE.Mesh(new THREE.TubeGeometry(rightRailCurve, 500, 0.11, 10, false), railMat);
+  leftRail.castShadow = true; rightRail.castShadow = true;
+  leftRail.receiveShadow = true; rightRail.receiveShadow = true;
+  envGroup.add(leftRail, rightRail);
+
+  // ---- sleepers: cross-ties binding the two rails, instanced ----
+  const SLEEPER_STEP = 10; // every Nth sample
+  const sleeperCount = Math.floor(SAMPLES / SLEEPER_STEP);
+  const sleeperGeo = new THREE.BoxGeometry(RAIL_GAUGE * 2 + 0.55, 0.16, 0.42);
+  const sleeperMat = new THREE.MeshStandardMaterial({ color: 0x3a2a1d, roughness: 0.85 });
+  const sleeperMesh = new THREE.InstancedMesh(sleeperGeo, sleeperMat, sleeperCount);
+  sleeperMesh.castShadow = true; sleeperMesh.receiveShadow = true;
+  (function buildSleepers(){
+    const dummy = new THREE.Object3D();
+    const basis = new THREE.Matrix4();
+    const upV = new THREE.Vector3(0, 1, 0);
+    for (let n = 0; n < sleeperCount; n++){
+      const i = Math.min(SAMPLES - 1, n * SLEEPER_STEP);
+      const p = trackPositions[i];
+      const tan = trackTangents[i].clone().normalize();
+      const normal = new THREE.Vector3(-tan.z, 0, tan.x).normalize();
+      dummy.position.set(p.x, p.y - RAIL_DROP + 0.08, p.z);
+      basis.makeBasis(normal, upV, tan);
+      dummy.quaternion.setFromRotationMatrix(basis);
+      dummy.updateMatrix();
+      sleeperMesh.setMatrixAt(n, dummy.matrix);
+    }
+    sleeperMesh.instanceMatrix.needsUpdate = true;
+  })();
+  envGroup.add(sleeperMesh);
+
+  // ---- support pylons: only where the track actually clears the ground ----
+  const SUPPORT_STEP = 14;
+  const supportCount = Math.floor(SAMPLES / SUPPORT_STEP);
+  const supportGeo = new THREE.CylinderGeometry(0.22, 0.34, 1, 7);
+  const supportMat = new THREE.MeshStandardMaterial({ color: 0x6b6f73, metalness: 0.4, roughness: 0.6 });
+  const supportMesh = new THREE.InstancedMesh(supportGeo, supportMat, supportCount);
+  supportMesh.castShadow = true;
+  (function buildSupports(){
+    const dummy = new THREE.Object3D();
+    const groundY = -6;
+    for (let n = 0; n < supportCount; n++){
+      const i = Math.min(SAMPLES - 1, n * SUPPORT_STEP);
+      const p = trackPositions[i];
+      const railY = p.y - RAIL_DROP;
+      const clearance = railY - groundY;
+      if (clearance > 2.2){
+        dummy.position.set(p.x, groundY + clearance / 2, p.z);
+        dummy.scale.set(1, clearance, 1);
+        dummy.rotation.set(0, 0, 0);
+      } else {
+        // tuck unused instances out of view rather than resizing the pool
+        dummy.position.set(0, -400, 0);
+        dummy.scale.set(0.001, 0.001, 0.001);
+      }
+      dummy.updateMatrix();
+      supportMesh.setMatrixAt(n, dummy.matrix);
+    }
+    supportMesh.instanceMatrix.needsUpdate = true;
+  })();
+  envGroup.add(supportMesh);
+
+  /* ============================================================
+     5. SPLASH PARTICLES — object pool, never created/destroyed
+     ============================================================ */
+  const SPLASH_POOL = 90;
+  const splashGeo = new THREE.BufferGeometry();
+  const splashPos = new Float32Array(SPLASH_POOL * 3);
+  const splashState = []; // {active, vy, life}
+  for (let i = 0; i < SPLASH_POOL; i++){
+    splashPos[i*3] = 0; splashPos[i*3+1] = -1000; splashPos[i*3+2] = 0;
+    splashState.push({ active:false, vx:0, vy:0, vz:0, life:0 });
+  }
+  splashGeo.setAttribute('position', new THREE.BufferAttribute(splashPos, 3));
+  const splashMat = new THREE.PointsMaterial({ color: 0xf2fbfc, size: 0.85, transparent: true, opacity: 0.95, sizeAttenuation: true });
+  const splashPoints = new THREE.Points(splashGeo, splashMat);
+  scene.add(splashPoints);
+  let splashCursor = 0;
+  let splashActiveMax = TIERS.HIGH.splashMax;
+
+  function emitSplash(origin, count){
+    for (let n = 0; n < count; n++){
+      const i = splashCursor % splashActiveMax;
+      splashCursor++;
+      const s = splashState[i];
+      s.active = true; s.life = 0.5 + Math.random() * 0.4;
+      s.vx = (Math.random() - 0.5) * 6;
+      s.vy = 4 + Math.random() * 5;
+      s.vz = (Math.random() - 0.5) * 6;
+      splashPos[i*3]   = origin.x;
+      splashPos[i*3+1] = origin.y;
+      splashPos[i*3+2] = origin.z;
+    }
+  }
+  /* ============================================================
+     5b. FLOATING HEARTS — ambient, GPU-animated sprite field.
+     Positions are set once; the bob/drift motion happens entirely
+     in the vertex shader (uTime uniform), so there's no per-frame
+     JS or attribute-buffer work at all.
+     ============================================================ */
+  function makeHeartTexture(){
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, 64, 64);
+    ctx.translate(32, 30);
+    ctx.beginPath();
+    ctx.moveTo(0, 12);
+    ctx.bezierCurveTo(-24, -8, -14, -30, 0, -14);
+    ctx.bezierCurveTo(14, -30, 24, -8, 0, 12);
+    ctx.closePath();
+    const grad = ctx.createLinearGradient(0, -26, 0, 12);
+    grad.addColorStop(0, '#ff9ec9');
+    grad.addColorStop(1, '#ff5f96');
+    ctx.fillStyle = grad;
+    ctx.fill();
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+  const HEART_COUNT = 160;
+  const heartGeo = new THREE.BufferGeometry();
+  const heartBase = new Float32Array(HEART_COUNT * 3);
+  const heartPhase = new Float32Array(HEART_COUNT);
+  const heartScale = new Float32Array(HEART_COUNT);
+  for (let i = 0; i < HEART_COUNT; i++){
+    const t = Math.random();
+    const p = track.getPointAt(t);
+    const tangent = track.getTangentAt(t);
+    const normal = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+    const side = (Math.random() < 0.5 ? -1 : 1) * (4 + Math.random() * 30);
+    heartBase[i*3]   = p.x + normal.x * side;
+    heartBase[i*3+1] = p.y + 3 + Math.random() * 10;
+    heartBase[i*3+2] = p.z + normal.z * side;
+    heartPhase[i] = Math.random() * Math.PI * 2;
+    heartScale[i] = 0.6 + Math.random() * 0.9;
+  }
+  heartGeo.setAttribute('position', new THREE.BufferAttribute(heartBase, 3));
+  heartGeo.setAttribute('aPhase', new THREE.BufferAttribute(heartPhase, 1));
+  heartGeo.setAttribute('aScale', new THREE.BufferAttribute(heartScale, 1));
+  const heartMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uTex: { value: makeHeartTexture() } },
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+      attribute float aPhase;
+      attribute float aScale;
+      uniform float uTime;
+      varying float vFade;
+      void main(){
+        vec3 pos = position;
+        pos.y += sin(uTime * 0.6 + aPhase) * 1.4;
+        pos.x += cos(uTime * 0.4 + aPhase) * 0.8;
+        vec4 mv = modelViewMatrix * vec4(pos, 1.0);
+        gl_PointSize = (140.0 * aScale) / -mv.z;
+        gl_Position = projectionMatrix * mv;
+        vFade = 0.55 + 0.45 * sin(uTime * 0.8 + aPhase * 1.7);
+      }`,
+    fragmentShader: `
+      uniform sampler2D uTex;
+      varying float vFade;
+      void main(){
+        vec4 tex = texture2D(uTex, gl_PointCoord);
+        if (tex.a < 0.15) discard;
+        gl_FragColor = vec4(tex.rgb, tex.a * vFade);
+      }`
+  });
+  const heartField = new THREE.Points(heartGeo, heartMat);
+  scene.add(heartField);
+
+  function updateSplash(dt){
+    let dirty = false;
+    for (let i = 0; i < SPLASH_POOL; i++){
+      const s = splashState[i];
+      if (!s.active) continue;
+      s.life -= dt;
+      if (s.life <= 0){ s.active = false; splashPos[i*3+1] = -1000; dirty = true; continue; }
+      s.vy -= 9.8 * dt;
+      splashPos[i*3]   += s.vx * dt;
+      splashPos[i*3+1] += s.vy * dt;
+      splashPos[i*3+2] += s.vz * dt;
+      dirty = true;
+    }
+    if (dirty) splashGeo.attributes.position.needsUpdate = true;
+  }
+
+  /* ============================================================
+     6. ADAPTIVE QUALITY MANAGER
+     Cooldown-gated, hysteresis-based, matches the spec's rules:
+       fps < 45 for 2s  -> step down
+       fps < 35          -> step down aggressively
+       fps > 58 for 5s   -> step up
+     Also drives smooth dynamic-resolution scaling independently,
+     so resolution eases rather than snapping.
+     ============================================================ */
+  let currentTierIndex = isMobile ? 2 : 3; // HIGH on mobile, ULTRA on desktop, by default — AUTO will step down only if fps actually needs it
+  let autoQuality = true;
+  let lowFpsTimer = 0, highFpsTimer = 0;
+  let tierCooldown = 0;
+
+  let resTarget = 1.0;   // 0..1 fraction of the tier's baseline pixel ratio
+  let resCurrent = 1.0;
+
+  function applyTier(index, {silent=false} = {}){
+    currentTierIndex = Math.max(0, Math.min(TIER_ORDER.length - 1, index));
+    const name = TIER_ORDER[currentTierIndex];
+    const cfg = TIERS[name];
+    trunkMesh.count = cfg.treeCount;
+    pineMeshes.forEach(m => { m.count = cfg.treeCount; });
+    blossomMesh.count = cfg.treeCount;
+    scene.fog.far = cfg.fogFar;
+    sun.castShadow = cfg.shadow;
+    if (cfg.shadow && cfg.shadowSize){
+      sun.shadow.mapSize.set(cfg.shadowSize, cfg.shadowSize);
+      if (sun.shadow.map){ sun.shadow.map.dispose(); sun.shadow.map = null; }
+    }
+    renderer.shadowMap.enabled = cfg.shadow;
+    splashActiveMax = cfg.splashMax;
+    renderer.toneMappingExposure = cfg.exposure;
+    document.getElementById('vignette').style.opacity = cfg.vignette;
+    const hudTier = document.getElementById('hud-tier');
+    hudTier.textContent = name + (autoQuality ? ' (auto)' : '');
+    hudTier.className = 'tier-' + name;
+    if (!silent) tierCooldown = 3.0;
+  }
+  applyTier(currentTierIndex, {silent:true});
+
+  function updateAdaptiveQuality(dt, fps){
+    if (tierCooldown > 0) tierCooldown -= dt;
+
+    // dynamic resolution: continuous, smoothed, independent of tier stepping
+    if (fps < 40) resTarget = 0.70;
+    else if (fps < 45) resTarget = 0.80;
+    else if (fps < 50) resTarget = 0.90;
+    else resTarget = 1.0;
+    resCurrent += (resTarget - resCurrent) * Math.min(1, dt * 1.5); // ease, never snap
+    const basePR = Math.min(window.devicePixelRatio || 1, dpiCap);
+    renderer.setPixelRatio(basePR * (0.78 + 0.22 * resCurrent)); // keep a sharper floor than before
+
+    if (!autoQuality) return;
+
+    if (fps < 35){
+      lowFpsTimer += dt; highFpsTimer = 0;
+      if (lowFpsTimer > 0.4 && tierCooldown <= 0){
+        applyTier(currentTierIndex - 1);
+        lowFpsTimer = 0;
+      }
+    } else if (fps < 45){
+      lowFpsTimer += dt; highFpsTimer = 0;
+      if (lowFpsTimer > 2.0 && tierCooldown <= 0){
+        applyTier(currentTierIndex - 1);
+        lowFpsTimer = 0;
+      }
+    } else if (fps > 58){
+      highFpsTimer += dt; lowFpsTimer = 0;
+      if (highFpsTimer > 5.0 && tierCooldown <= 0 && currentTierIndex < TIER_ORDER.length - 1){
+        applyTier(currentTierIndex + 1);
+        highFpsTimer = 0;
+      }
+    } else {
+      lowFpsTimer = 0; highFpsTimer = 0;
+    }
+  }
+
+  document.getElementById('quality-btn').addEventListener('click', () => {
+    autoQuality = !autoQuality;
+    document.getElementById('quality-btn').textContent = 'Quality: ' + (autoQuality ? 'Auto' : TIER_ORDER[currentTierIndex]);
+    applyTier(currentTierIndex, {silent:true});
+  });
+
+  /* ============================================================
+     7. HEAD-LOOK  — decoupled from the ride's physics tick,
+     so input feels immediate regardless of ride speed.
+     ============================================================ */
+  let lookYaw = 0, lookPitch = 0;       // current, eased
+  let lookYawTarget = 0, lookPitchTarget = 0; // raw input target
+  let dragging = false, lastX = 0, lastY = 0;
+
+  function pointerMove(x, y){
+    if (isTouch){
+      if (!dragging) return;
+      const dx = x - lastX, dy = y - lastY;
+      lastX = x; lastY = y;
+      lookYawTarget -= dx * 0.0035;
+      lookPitchTarget -= dy * 0.0035;
+    } else {
+      const nx = (x / window.innerWidth) * 2 - 1;
+      const ny = (y / window.innerHeight) * 2 - 1;
+      lookYawTarget = -nx * 0.5;
+      lookPitchTarget = -ny * 0.28;
+    }
+    lookYawTarget = Math.max(-0.9, Math.min(0.9, lookYawTarget));
+    lookPitchTarget = Math.max(-0.5, Math.min(0.5, lookPitchTarget));
+  }
+  window.addEventListener('mousemove', e => pointerMove(e.clientX, e.clientY));
+  canvas.addEventListener('touchstart', e => {
+    dragging = true; lastX = e.touches[0].clientX; lastY = e.touches[0].clientY;
+  }, { passive:true });
+  canvas.addEventListener('touchmove', e => {
+    pointerMove(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive:true });
+  canvas.addEventListener('touchend', () => { dragging = false; }, { passive:true });
+
+  /* ============================================================
+     8. RIDE STATE MACHINE
+     ============================================================ */
+  const RIDE_DURATION = 55; // seconds, full trailhead-to-overlook at 1.0× speed
+  const SPEED_STEPS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+  let speedIndex = 2; // starts at 1.0×
+  let speedMultiplier = SPEED_STEPS[speedIndex];
+
+  const speedValueEl = document.getElementById('speed-value');
+  const speedDownBtn = document.getElementById('speed-down');
+  const speedUpBtn = document.getElementById('speed-up');
+  function refreshSpeedUI(){
+    speedValueEl.textContent = speedMultiplier.toFixed(2).replace(/0$/, '').replace(/\.$/, '.0') + '×';
+    speedDownBtn.disabled = speedIndex === 0;
+    speedUpBtn.disabled = speedIndex === SPEED_STEPS.length - 1;
+  }
+  speedDownBtn.addEventListener('click', () => {
+    speedIndex = Math.max(0, speedIndex - 1);
+    speedMultiplier = SPEED_STEPS[speedIndex];
+    refreshSpeedUI();
+  });
+  speedUpBtn.addEventListener('click', () => {
+    speedIndex = Math.min(SPEED_STEPS.length - 1, speedIndex + 1);
+    speedMultiplier = SPEED_STEPS[speedIndex];
+    refreshSpeedUI();
+  });
+  refreshSpeedUI();
+  let rideT = 0;         // 0..1 progress along the curve
+  let riding = false;
+  let paused = false;
+  let finished = false;
+  let splashCooldown = 0;
+
+  // World banners are intentionally stopped and brought to the center of the
+  // player's view so the message is readable even when the physical sign sits
+  // to the left or right of the track.
+  const BANNER_STOPS = [
+    { t: 0.24, text: 'YOU ARE MY FAVORITE VIEW' },
+    { t: 0.36, text: 'MY HEART TURNS WITH YOU' },
+    { t: 0.49, text: 'HOLD ON... TO ME' },
+    { t: 0.72, text: 'EVERY MILE, STILL YOU' },
+    { t: 0.95, text: 'I LOVE YOU, BACHAA' }
+  ];
+  let nextBannerIndex = 0;
+  let bannerStopActive = false;
+
+  const heroEl = document.getElementById('hero');
+  const rideControls = document.getElementById('ride-controls');
+  const finalCard = document.getElementById('final-card');
+  const touchHint = document.getElementById('touch-hint');
+  const sectionLabel = document.getElementById('section-label');
+  const progressPct = document.getElementById('progress-pct');
+  const progressFill = document.getElementById('progress-fill');
+  const bannerReader = document.getElementById('banner-reader');
+  const bannerReaderText = document.getElementById('banner-reader-text');
+  const bannerBack = document.getElementById('banner-back');
+
+  function showBannerStop(banner){
+    bannerStopActive = true;
+    paused = false;
+    bannerReaderText.textContent = banner.text;
+    bannerReader.classList.add('show');
+    bannerReader.setAttribute('aria-hidden','false');
+  }
+
+  function continueFromBanner(){
+    if (!bannerStopActive) return;
+    bannerStopActive = false;
+    bannerReader.classList.remove('show');
+    bannerReader.setAttribute('aria-hidden','true');
+    // Move a small distance beyond the stop before normal motion resumes so
+    // the same banner cannot immediately trigger again.
+    rideT = Math.min(1, rideT + 0.012);
+    nextBannerIndex++;
+  }
+
+  function currentSectionLabel(t){
+    let label = SECTIONS[0].label;
+    for (const s of SECTIONS){ if (t >= s.at) label = s.label; }
+    return label;
+  }
+
+  function startRide(){
+    riding = true; paused = false; finished = false; rideT = 0;
+    nextBannerIndex = 0; bannerStopActive = false;
+    bannerReader.classList.remove('show');
+    bannerReader.setAttribute('aria-hidden','true');
+    heroEl.classList.add('hidden');
+    rideControls.classList.add('visible');
+    finalCard.classList.remove('show');
+    if (isTouch){
+      touchHint.classList.add('show');
+      setTimeout(() => touchHint.classList.remove('show'), 2600);
+    }
+  }
+  function finishRide(){
+    riding = false; finished = true; bannerStopActive = false;
+    bannerReader.classList.remove('show');
+    bannerReader.setAttribute('aria-hidden','true');
+    rideControls.classList.remove('visible');
+    finalCard.classList.add('show');
+  }
+  function resetToHero(){
+    riding = false; paused = false; finished = false; rideT = 0;
+    nextBannerIndex = 0; bannerStopActive = false;
+    bannerReader.classList.remove('show');
+    bannerReader.setAttribute('aria-hidden','true');
+    heroEl.classList.remove('hidden');
+    rideControls.classList.remove('visible');
+    finalCard.classList.remove('show');
+  }
+
+  document.getElementById('start-btn').addEventListener('click', startRide);
+  document.getElementById('again-btn').addEventListener('click', startRide);
+  document.getElementById('restart-btn').addEventListener('click', startRide);
+  bannerBack.addEventListener('click', continueFromBanner);
+
+  document.getElementById('pause-btn').addEventListener('click', () => {
+    paused = !paused;
+    document.getElementById('pause-btn').textContent = paused ? 'Resume' : 'Pause';
+  });
+
+  /* ============================================================
+     9. FPS MONITOR  (spec: track fps/frametime/drawcalls/tris,
+     used internally to drive quality, throttled DOM writes)
+     ============================================================ */
+  let fps = 60, fpsSmoothed = 60;
+  let hudAccum = 0;
+  const HUD_INTERVAL = 0.25;
+
+  /* ============================================================
+     10. MAIN LOOP  — lightweight, no allocation, no geometry work
+     ============================================================ */
+  const tmpPos = new THREE.Vector3();
+  const tmpTarget = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
+  let last = performance.now();
+
+  function sampleTrack(t){
+    const idx = Math.min(SAMPLES - 1, Math.max(0, Math.floor(t * (SAMPLES - 1))));
+    return { pos: trackPositions[idx], tan: trackTangents[idx] };
+  }
+
+  function frame(now){
+    requestAnimationFrame(frame);
+    let dt = (now - last) / 1000;
+    last = now;
+    dt = Math.min(dt, 0.05); // guard against tab-switch spikes
+
+    const instFps = dt > 0 ? 1 / dt : 60;
+    fpsSmoothed += (instFps - fpsSmoothed) * 0.08;
+    fps = fpsSmoothed;
+
+    // ---- ride progress ----
+    if (riding && !paused && !bannerStopActive){
+      const previousT = rideT;
+      rideT += (dt * speedMultiplier) / RIDE_DURATION;
+
+      // If the next physical banner is ahead of us, stop exactly at it and
+      // replace the side-of-track sign with a readable front-facing message.
+      if (nextBannerIndex < BANNER_STOPS.length){
+        const nextBanner = BANNER_STOPS[nextBannerIndex];
+        if (previousT < nextBanner.t && rideT >= nextBanner.t){
+          rideT = nextBanner.t;
+          showBannerStop(nextBanner);
+        }
+      }
+
+      if (rideT >= 1){ rideT = 1; finishRide(); }
+    }
+
+    const { pos, tan } = sampleTrack(riding || finished ? rideT : 0);
+    tmpTarget.copy(pos).add(tan);
+
+    if (!riding && !finished){
+      // idle hero shot: camera drifts gently near the trailhead overlook
+      const t2 = (Math.sin(now * 0.00012) * 0.02 + 0.02);
+      const idle = sampleTrack(t2);
+      camera.position.lerp(new THREE.Vector3(idle.pos.x + 30, idle.pos.y + 6, idle.pos.z + 30), 0.01);
+      camera.lookAt(idle.pos.x, idle.pos.y, idle.pos.z);
+    } else {
+      camera.position.copy(pos).add(new THREE.Vector3(0, 2.4, 0));
+      camera.lookAt(tmpTarget.x, tmpTarget.y + 2.4, tmpTarget.z);
+      // head-look is applied on top of the path orientation, eased for low latency feel
+      lookYaw += (lookYawTarget - lookYaw) * Math.min(1, dt * 10);
+      lookPitch += (lookPitchTarget - lookPitch) * Math.min(1, dt * 10);
+      camera.rotateY(lookYaw);
+      camera.rotateX(lookPitch);
+    }
+
+    // ---- splash triggers while riding through any whitewater / pond-edge zone ----
+    splashCooldown -= dt;
+    const inSplashZone = riding && !paused && SPLASH_ZONES.some(z => rideT >= z.start && rideT <= z.end);
+    if (inSplashZone && splashCooldown <= 0){
+      emitSplash(pos, 7);
+      splashCooldown = 0.07;
+    }
+    updateSplash(dt);
+    riverMesh.material.uniforms.uTime.value = now * 0.001;
+    pondMesh.material.uniforms.uTime.value = now * 0.001;
+    heartMat.uniforms.uTime.value = now * 0.001;
+    cloudGroup.rotation.y += dt * 0.004; // one transform, whole cloud layer drifts together
+
+    // ---- adaptive quality ----
+    updateAdaptiveQuality(dt, fps);
+
+    // ---- UI (progress + hud), throttled ----
+    if (riding || finished){
+      progressFill.style.width = (rideT * 100).toFixed(0) + '%';
+      progressPct.textContent = Math.round(rideT * 100) + '%';
+      sectionLabel.textContent = currentSectionLabel(rideT);
+    }
+    hudAccum += dt;
+    if (hudAccum >= HUD_INTERVAL){
+      hudAccum = 0;
+      document.getElementById('hud-fps').textContent = Math.round(fps);
+      document.getElementById('hud-res').textContent = Math.round(resCurrent * 100) + '%';
+      document.getElementById('hud-trees').textContent = trunkMesh.count;
+      document.getElementById('hud-tris').textContent =
+        (renderer.info.render.triangles / 1000).toFixed(1) + 'k';
+    }
+
+    renderer.render(scene, camera);
+  }
+
+  /* ============================================================
+     11. RESIZE
+     ============================================================ */
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  /* ============================================================
+     12. FAKE-BUT-HONEST LOADING SEQUENCE
+     Everything here is procedural, so "loading" is really just
+     staged scene construction — shown as discrete, real steps.
+     ============================================================ */
+  const steps = ['engine', 'terrain', 'timber', 'river', 'light'];
+  let stepI = 0;
+  const fillEl = document.getElementById('loader-fill');
+  const pctEl = document.getElementById('loader-pct');
+  function stepLoader(){
+    stepI++;
+    const pct = Math.round((stepI / steps.length) * 100);
+    fillEl.style.width = pct + '%';
+    pctEl.textContent = pct + '%';
+    if (stepI >= steps.length){
+      setTimeout(() => document.getElementById('loader').classList.add('done'), 200);
+      requestAnimationFrame(frame);
+    } else {
+      requestAnimationFrame(() => setTimeout(stepLoader, 80));
+    }
+  }
+  requestAnimationFrame(() => setTimeout(stepLoader, 80));
+
+})();
+</script>
+</body>
+</html>
